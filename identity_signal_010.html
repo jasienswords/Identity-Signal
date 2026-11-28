@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#070b16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Identity Signal — Prototype 010</title>
+<style>
+:root{color-scheme:dark;--bg:#070b16;--ink:#f3f6ff;--muted:#9aa8c4;--line:rgba(176,196,255,.16);--cyan:#79e7ff;--violet:#b69cff}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow:hidden}
+#app{min-height:100svh;display:flex;flex-direction:column;position:relative;isolation:isolate}
+#sky{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 12px;gap:12px}
+.brand{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#b9c9e9}.brand b{color:var(--cyan);font-weight:700}
+#phase{font-size:11px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+main{width:min(760px,100%);margin:auto;padding:20px 20px 28px;display:flex;flex-direction:column;gap:16px}
+.eyebrow{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--cyan);margin-bottom:12px}
+h1{font-size:clamp(29px,7vw,48px);line-height:1.04;letter-spacing:-.04em;margin:0 0 12px;font-weight:650}
+#message{font-size:15px;line-height:1.55;color:#b7c3da;max-width:560px;min-height:48px}
+.stage{height:min(54svh,460px);min-height:280px;border:1px solid var(--line);border-radius:26px;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 50%,rgba(39,77,133,.16),rgba(6,10,22,.18) 65%);touch-action:none}
+#world{width:100%;height:100%;display:block;touch-action:none}
+#micro{position:absolute;left:16px;right:16px;bottom:13px;display:flex;justify-content:space-between;gap:12px;color:#8091b1;font-size:10px;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
+.controls{display:flex;align-items:center;gap:10px;min-height:48px}
+button{font:inherit;border:0;cursor:pointer}
+.primary{background:linear-gradient(100deg,#8cecff,#b8a5ff);color:#07101d;padding:14px 22px;border-radius:999px;font-weight:700;letter-spacing:.01em;min-width:142px}
+.ghost{background:rgba(255,255,255,.06);color:#dce7ff;border:1px solid var(--line);padding:12px 17px;border-radius:999px}
+button:disabled{opacity:.4}
+#sound{margin-left:auto;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#dce7ff}
+#result{display:none;border:1px solid var(--line);background:rgba(9,16,32,.88);border-radius:20px;padding:18px}
+#result h2{font-size:19px;margin:0 0 8px}#result p{color:var(--muted);font-size:13px;line-height:1.5}
+textarea{width:100%;height:110px;background:#050914;color:#cbd8f3;border:1px solid var(--line);border-radius:12px;padding:10px;font:11px ui-monospace,monospace}
+.small{font-size:11px;color:#7f8da8;line-height:1.5}
+@media(min-width:700px){main{padding-top:28px}.stage{height:430px}}
+</style>
+</head>
+<body>
+<div id="app">
+<canvas id="sky"></canvas>
+<header><div class="brand"><b>◈</b> &nbsp; IDENTITY SIGNAL</div><div id="phase">OPEN FIELD</div></header>
+<main>
+ <section>
+  <div class="eyebrow" id="eyebrow">A living environment</div>
+  <h1 id="title">Enter the field.</h1>
+  <div id="message">There is nothing to solve and no correct way to move. Explore the space. Let it respond.</div>
+ </section>
+ <div class="stage" id="stage">
+  <canvas id="world" aria-label="Interactive visual environment"></canvas>
+  <div id="micro"><span id="leftHint">Touch · move · pause</span><span id="rightHint">Explore freely</span></div>
+ </div>
+ <div class="controls">
+  <button class="primary" id="begin">Enter</button>
+  <button class="ghost" id="continue" style="display:none">Continue</button>
+  <button id="sound" aria-label="Toggle sound" title="Toggle sound">♫</button>
+ </div>
+ <section id="result">
+  <h2>Session captured</h2>
+  <p>This file contains interaction observations only. It does not infer personality, diagnose a condition, or establish a person's true identity. Browser pressure values are device-reported and are not calibrated physical force.</p>
+  <textarea id="export" readonly></textarea>
+  <div class="controls"><button class="primary" id="copy">Copy data</button><button class="ghost" id="download">Download JSON</button></div>
+  <div class="small" id="copyStatus">Save this data and share it in the conversation for review.</div>
+ </section>
+ <div class="small">Exploratory research prototype · Approx. 3–5 minutes · No account or personal profile required. You can stop at any time.</div>
+</main>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), world=$('world'),ctx=world.getContext('2d'),sky=$('sky'),sctx=sky.getContext('2d');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W=0,H=0,dpr=1,phase=0,started=false,done=false,activePointer=null,downAt=0,lastAt=0,lastPoint=null,trail=[],events=[],touches=[],audio=null,soundOn=true,sessionStart=null,phaseStart=null,phaseEvents=0;
+let nodes=[],particles=[],presence={x:.78,y:.48,alpha:0},field={x:.5,y:.5,strength:0};
+const phases=[
+ {name:'OPEN FIELD',eyebrow:'A living environment',title:'Enter the field.',message:'There is nothing to solve and no correct way to move. Explore the space. Let it respond.',left:'Touch · move · pause',right:'Explore freely',duration:25000},
+ {name:'ANOTHER PRESENCE',eyebrow:'A second presence',title:'The field is no longer empty.',message:'Something else is here now. Continue exploring. Notice what changes, if anything.',left:'The field has changed',right:'Continue naturally',duration:25000},
+ {name:'THE SHIFT',eyebrow:'An altered environment',title:'The conditions have shifted.',message:'The space is changing around you. There is no instruction to follow. Stay, move, or pause.',left:'Conditions are changing',right:'Respond as you wish',duration:25000}
+];
+function resize(){
+ dpr=Math.min(devicePixelRatio||1,2);const r=$('stage').getBoundingClientRect();W=r.width;H=r.height;
+ world.width=Math.round(W*dpr);world.height=Math.round(H*dpr);world.style.width=W+'px';world.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
+ sky.width=Math.round(innerWidth*dpr);sky.height=Math.round(innerHeight*dpr);sky.style.width='100%';sky.style.height='100%';sctx.setTransform(dpr,0,0,dpr,0,0);
+ nodes=Array.from({length:34},(_,i)=>({x:Math.random()*W,y:Math.random()*H,r:1+Math.random()*2.2,a:.15+Math.random()*.5,p:Math.random()*6.28}));
+ particles=Array.from({length:48},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,v:.08+Math.random()*.28,r:.5+Math.random()*1.4}));
+ draw();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ const g=ctx.createRadialGradient(W*field.x,H*field.y,2,W*field.x,H*field.y,Math.max(W,H)*.7);g.addColorStop(0,`rgba(67,115,200,${.12+field.strength*.13})`);g.addColorStop(1,'rgba(4,8,20,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // fine constellation lines, intentionally not a route or target
+ nodes.forEach((n,i)=>{n.p+=.006;const x=n.x+Math.sin(n.p)*4,y=n.y+Math.cos(n.p*.8)*4;ctx.beginPath();ctx.arc(x,y,n.r,0,Math.PI*2);ctx.fillStyle=`rgba(139,183,255,${n.a})`;ctx.fill();if(i%3===0){let m=nodes[(i+7)%nodes.length];ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(m.x,m.y);ctx.strokeStyle='rgba(120,161,226,.055)';ctx.lineWidth=1;ctx.stroke()}});
+ if(presence.alpha>0){const x=presence.x*W,y=presence.y*H;for(let k=3;k>0;k--){ctx.beginPath();ctx.arc(x,y,15+k*16+Math.sin(Date.now()/900+k)*3,0,Math.PI*2);ctx.strokeStyle=`rgba(183,159,255,${presence.alpha*.09/k})`;ctx.lineWidth=1;ctx.stroke()}ctx.beginPath();ctx.arc(x,y,8,0,7);ctx.fillStyle=`rgba(196,181,255,${presence.alpha*.7})`;ctx.shadowColor='#a78bfa';ctx.shadowBlur=22;ctx.fill();ctx.shadowBlur=0}
+ if(trail.length>1){ctx.beginPath();ctx.moveTo(trail[0].x,trail[0].y);trail.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.strokeStyle='rgba(121,231,255,.28)';ctx.lineWidth=2;ctx.stroke()}
+ requestAnimationFrame(draw);
+}
+function drawSky(){sctx.clearRect(0,0,innerWidth,innerHeight);particles.forEach(p=>{p.y-=p.v;if(p.y<0){p.y=innerHeight;p.x=Math.random()*innerWidth}sctx.beginPath();sctx.arc(p.x,p.y,p.r,0,7);sctx.fillStyle='rgba(142,174,231,.2)';sctx.fill()});requestAnimationFrame(drawSky)}
+function setPhase(i){
+ phase=i;phaseStart=performance.now();phaseEvents=0;const p=phases[i];
+ if(i<2){clearTimeout(window.phaseTimer);window.phaseTimer=setTimeout(()=>{if(started&&!done&&phase===i)advance()},phases[i].duration)}
+ $('phase').textContent=p.name;$('eyebrow').textContent=p.eyebrow;$('title').textContent=p.title;$('message').textContent=p.message;$('leftHint').textContent=p.left;$('rightHint').textContent=p.right;
+ if(i===1){presence.alpha=1;presence.x=.78;presence.y=.48;field.strength=.4}
+ if(i===2){field.strength=.9;presence.x=.27;presence.y=.3;presence.alpha=.75;nodes.forEach((n,i)=>{n.x=(n.x+W*(i%2?.15:-.12)+W)%W;n.y=(n.y+H*(i%3?.1:-.1)+H)%H})}
+ $('continue').style.display=i===2?'inline-block':'none';
+}
+function log(type,e,extra={}){
+ const t=performance.now(),r=$('stage').getBoundingClientRect(),x=e?e.clientX-r.left:null,y=e?e.clientY-r.top:null;
+ events.push({t_ms:Math.round(t-sessionStart),phase:phase+1,type,pointer_type:e?.pointerType??null,x_px:x===null?null:Number(x.toFixed(1)),y_px:y===null?null:Number(y.toFixed(1)),pressure_reported:e&&e.pressure>0?Number(e.pressure.toFixed(3)):null,...extra});
+}
+function initAudio(){if(audio)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audio=new AC()}catch(_){}}
+function tone(freq=220,dur=.18,vol=.025){if(!soundOn||!audio)return;try{const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,audio.currentTime);g.gain.exponentialRampToValueAtTime(vol,audio.currentTime+.04);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur+.03)}catch(_){}}
+function begin(){initAudio();if(audio?.state==='suspended')audio.resume();started=true;sessionStart=performance.now();phaseStart=sessionStart;setPhase(0);$('begin').style.display='none';log('session_start',null,{viewport:{width:innerWidth,height:innerHeight},device_pixel_ratio:devicePixelRatio||1});tone(196,.5,.035)}
+function advance(){if(phase<2){log('phase_transition',null,{from:phase+1,to:phase+2});setPhase(phase+1);tone(260+phase*90,.5,.03)}else finish()}
+function pos(e){const r=$('stage').getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+world.addEventListener('pointerdown',e=>{if(!started||done)return;e.preventDefault();activePointer=e.pointerId;try{world.setPointerCapture(e.pointerId)}catch(_){}downAt=performance.now();lastAt=downAt;lastPoint=pos(e);touches.push({phase:phase+1,down_ms:Math.round(downAt-sessionStart),pointer_type:e.pointerType});log('pointer_down',e,{pointer_id:e.pointerId});tone(180,.12,.018)});
+world.addEventListener('pointermove',e=>{if(!started||done)return;const p=pos(e);if(activePointer===e.pointerId){e.preventDefault();const now=performance.now();if(lastPoint){const dx=p.x-lastPoint.x,dy=p.y-lastPoint.y;const d=Math.hypot(dx,dy);field.x=Math.max(0,Math.min(1,p.x/W));field.y=Math.max(0,Math.min(1,p.y/H));field.strength=Math.min(1,field.strength+.002);trail.push(p);if(trail.length>80)trail.shift();if(now-lastAt>300)log('movement_gap',e,{gap_ms:Math.round(now-lastAt)});log('pointer_move',e,{delta_px:Number(d.toFixed(1)),elapsed_since_last_ms:Math.round(now-lastAt)});lastPoint=p;lastAt=now;phaseEvents++}}else if(phase===1&&Math.random()<.025){presence.x=.2+Math.random()*.6;presence.y=.2+Math.random()*.6}});
+function release(e,cancel=false){if(activePointer!==e.pointerId)return;const now=performance.now();log(cancel?'pointer_cancel':'pointer_up',e,{contact_duration_ms:Math.round(now-downAt)});activePointer=null;lastPoint=null;field.strength=Math.max(.1,field.strength-.05);tone(140,.16,.018)}
+world.addEventListener('pointerup',e=>release(e));world.addEventListener('pointercancel',e=>release(e,true));
+$('begin').addEventListener('click',begin);$('continue').addEventListener('click',advance);
+$('sound').addEventListener('click',()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'♫':'♪';if(soundOn){initAudio();audio?.resume();tone(300,.15,.025)}});
+function finish(){done=true;log('session_end',null,{duration_ms:Math.round(performance.now()-sessionStart),event_count:events.length});$('result').style.display='block';$('continue').style.display='none';$('message').textContent='The exploration is complete. Your interaction record is ready.';$('title').textContent='Take a moment.';$('phase').textContent='SESSION COMPLETE';const data={schema:'identity-signal-observation',schema_version:'0.1',prototype:'010',recorded_at:new Date().toISOString(),duration_ms:Math.round(performance.now()-sessionStart),device:{user_agent:navigator.userAgent,platform:navigator.platform??null,viewport:{width:innerWidth,height:innerHeight},device_pixel_ratio:devicePixelRatio||1},limitations:['Pointer movement and timing are observations, not identity conclusions.','Browser pressure is device-reported and not calibrated physical force.','A single session cannot establish stable traits, motives, or true identity.'],events};$('export').value=JSON.stringify(data,null,2);$('result').scrollIntoView({behavior:'smooth',block:'nearest'})}
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('export').value);$('copyStatus').textContent='Copied. Paste the JSON into the conversation.'}catch(_){$('export').select();$('copyStatus').textContent='Select and copy the JSON above.'}});
+$('download').addEventListener('click',()=>{const blob=new Blob([$('export').value],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='identity-signal-010-session.json';a.click();URL.revokeObjectURL(a.href)});
+new ResizeObserver(resize).observe($('stage'));addEventListener('resize',resize);resize();drawSky();
+})();
+</script>
+</body>
+</html>
